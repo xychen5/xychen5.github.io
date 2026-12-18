@@ -2740,3 +2740,101 @@ body {
     opacity: 1;
   }
 }
+.post-body .transformer-map ~ figure.highlight.text {
+  overflow-x: auto;
+}
+.post-body .transformer-map ~ figure.highlight.text .gutter {
+  display: none;
+}
+.post-body .transformer-map ~ figure.highlight.text .code pre {
+  font-size: 13px;
+  width: auto;
+}
+.post-body .transformer-map {
+  --ink: #222b36;
+  --muted: #515d68;
+  --line: #d3dce0;
+  --accent: #ad431f;
+  --paper: #fcfcfa;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.55;
+  margin: 1.25em 0 2em;
+  padding: 1.1em 1.3em;
+  text-align: left;
+}
+@media (prefers-color-scheme: dark) {
+  .post-body .transformer-map {
+    --ink: #f2f4f5;
+    --muted: #c3cbd1;
+    --line: #48535d;
+    --accent: #ffac88;
+    --paper: #1c2228;
+  }
+}
+.post-body .transformer-map .tf-stage {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+.post-body .transformer-map .tf-stage:not(:first-child) {
+  margin-top: 0.8em;
+}
+.post-body .transformer-map a {
+  align-items: baseline;
+  border: 0;
+  color: inherit;
+  display: grid;
+  gap: 0 0.65em;
+  grid-template-columns: 44% 1fr;
+  margin-left: 0.35em;
+  padding: 0.45em 0 0.45em 1.25em;
+  position: relative;
+}
+.post-body .transformer-map a::before {
+  background: var(--line);
+  bottom: 0;
+  content: '';
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 1px;
+}
+.post-body .transformer-map a::after {
+  background: var(--paper);
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  content: '';
+  height: 5px;
+  left: -4px;
+  position: absolute;
+  top: calc(1.225em - 4.5px);
+  width: 5px;
+}
+.post-body .transformer-map a span {
+  color: var(--muted);
+}
+.post-body .transformer-map a:hover b,
+.post-body .transformer-map a:focus-visible b {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.post-body .transformer-map a:hover::after,
+.post-body .transformer-map a:focus-visible::after {
+  background: var(--accent);
+}
+@media (max-width: 640px) {
+  .post-body .transformer-map {
+    padding: 1em;
+  }
+  .post-body .transformer-map a {
+    grid-template-columns: 1fr;
+  }
+  .post-body .transformer-map a span {
+    font-size: 14px;
+  }
+}
