@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222"><meta name="generator" content="Hexo 5.4.1">
+
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=victor+mono:300,300italic,400,400italic,700,700italic&display=swap&subset=latin,latin-ext">
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@5.15.4/css/all.min.css" integrity="sha256-mUZM63G8m73Mcidfrv5E+Y61y7a12O5mW4ezU3bxqW4=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/animate.css@3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"xychen5.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":false,"version":"8.10.0","exturl":false,"sidebar":{"position":"right","display":"always","padding":18,"offset":12,"width":300},"copycode":false,"bookmark":{"enable":true,"color":"#222","save":"auto"},"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":"gitalk","storage":true,"lazyload":false,"nav":{"changyan":{"text":"Load Disqus","order":-2},"gitalk":{"order":-1}}},"stickytabs":false,"motion":{"enable":true,"async":false,"transition":{"post_block":"zoomIn","post_header":"zoomIn","post_body":"zoomIn","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"prism":false,"i18n":{"placeholder":"Searching...","empty":"We didn't find any results for the search: ${query}","hits_time":"${hits} results found in ${time} ms","hits":"${hits} results found"}}</script><script src="/js/config.js"></script>
+
+  <meta name="description" content="我原来把 Prefill 理解为读题，把 Decode 理解为答题。直到我想把推理过程写成一个循环，才发现有个问题。第一次进循环时，我要把哪个 Token 传给模型？ 第一个输出 Token 已经可以从 Prefill 的结果里采样出来了。 那么，它的 K 和 V 也已经在缓存里了吗？ 这篇笔记就从这个问题开始。用一个四个 Token 的例子走一遍，再回到我最初想弄明白的事，为什么上一次 HTTP">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Transformer 推理笔记">
+<meta property="og:url" content="https://xychen5.github.io/2026/12/18/transformer-inference/index.html">
+<meta property="og:site_name" content="LuftBallon">
+<meta property="og:description" content="我原来把 Prefill 理解为读题，把 Decode 理解为答题。直到我想把推理过程写成一个循环，才发现有个问题。第一次进循环时，我要把哪个 Token 传给模型？ 第一个输出 Token 已经可以从 Prefill 的结果里采样出来了。 那么，它的 K 和 V 也已经在缓存里了吗？ 这篇笔记就从这个问题开始。用一个四个 Token 的例子走一遍，再回到我最初想弄明白的事，为什么上一次 HTTP">
+<meta property="og:locale" content="en_US">
+<meta property="article:published_time" content="2026-12-18T08:15:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T08:18:47.135Z">
+<meta property="article:author" content="xychen5">
+<meta property="article:tag" content="Transformer">
+<meta property="article:tag" content="LLM">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://xychen5.github.io/2026/12/18/transformer-inference/">
+
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"en","comments":true,"permalink":"https://xychen5.github.io/2026/12/18/transformer-inference/","path":"2026/12/18/transformer-inference/","title":"Transformer 推理笔记"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Transformer 推理笔记 | LuftBallon</title>
+  
+
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <header class="header" itemscope itemtype="http://schema.org/WPHeader">
+      <div class="header-inner"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="Toggle navigation bar" role="button">
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+        <span class="toggle-line"></span>
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">LuftBallon</p>
+      <i class="logo-line"></i>
+    </a>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger">
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+        <li class="menu-item menu-item-home"><a href="/" rel="section"><i class="fa fa-home fa-fw"></i>Home</a></li>
+        <li class="menu-item menu-item-about"><a href="/about/" rel="section"><i class="fa fa-user fa-fw"></i>About</a></li>
+        <li class="menu-item menu-item-tags"><a href="/tags/" rel="section"><i class="fa fa-tags fa-fw"></i>Tags</a></li>
+        <li class="menu-item menu-item-archives"><a href="/archives/" rel="section"><i class="fa fa-archive fa-fw"></i>Archives</a></li>
+        <li class="menu-item menu-item-categories"><a href="/categories/" rel="section"><i class="fa fa-arrow-right fa-fw"></i>Categories</a></li>
+        <li class="menu-item menu-item-papers"><a href="/papers/" rel="section"><i class="fa fa-book-open fa-fw"></i>papers</a></li>
+        <li class="menu-item menu-item-sitemap"><a href="/sitemap.xml" rel="section"><i class="fa fa-sitemap fa-fw"></i>Sitemap</a></li>
+        <li class="menu-item menu-item-commonweal"><a href="/404/" rel="section"><i class="fa fa-heartbeat fa-fw"></i>Commonweal 404</a></li>
+  </ul>
+</nav>
+
+
+
+
+</div>
+        
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          Table of Contents
+        </li>
+        <li class="sidebar-nav-overview">
+          Overview
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#1-Prefill-%E5%92%8C-Decode-%E5%9C%A8%E5%93%AA%E9%87%8C%E4%BA%A4%E6%8E%A5%EF%BC%9F"><span class="nav-number">1.</span> <span class="nav-text">1. Prefill 和 Decode 在哪里交接？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#2-%E4%B8%80%E4%B8%AA-Token-%E6%80%8E%E4%B9%88%E5%8F%98%E6%88%90%E5%90%91%E9%87%8F%EF%BC%9F"><span class="nav-number">2.</span> <span class="nav-text">2. 一个 Token 怎么变成向量？</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%B7%B2%E7%BB%8F%E5%BD%92%E4%B8%80%E5%8C%96%E4%BA%86%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%98%E8%A6%81%E4%B9%98-%CE%B3%EF%BC%9F"><span class="nav-number">2.1.</span> <span class="nav-text">已经归一化了，为什么还要乘 γ？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#3-QKV-%E9%83%BD%E8%83%BD%E7%8B%AC%E7%AB%8B%E8%AE%A1%E7%AE%97%EF%BC%8CToken-%E4%BB%80%E4%B9%88%E6%97%B6%E5%80%99%E5%BC%80%E5%A7%8B%E4%BA%A4%E6%B5%81%EF%BC%9F"><span class="nav-number">3.</span> <span class="nav-text">3. QKV 都能独立计算，Token 什么时候开始交流？</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Self-%E5%92%8C-Causal-%E5%88%86%E5%88%AB%E6%8C%87%E4%BB%80%E4%B9%88%EF%BC%9F"><span class="nav-number">3.1.</span> <span class="nav-text">Self 和 Causal 分别指什么？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%89%E4%B8%AA%E6%9D%83%E9%87%8D%E4%B8%BA%E4%BB%80%E4%B9%88%E8%83%BD%E7%AE%97%E5%87%BA%E4%B8%80%E4%B8%AA%E4%BA%8C%E7%BB%B4%E5%90%91%E9%87%8F%EF%BC%9F"><span class="nav-number">3.2.</span> <span class="nav-text">三个权重为什么能算出一个二维向量？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9B%9B%E4%B8%AA%E8%BE%93%E5%87%BA%E6%98%AF%E5%9B%9B%E4%B8%AA%E6%B3%A8%E6%84%8F%E5%8A%9B%E5%A4%B4%E5%90%97%EF%BC%9F"><span class="nav-number">3.3.</span> <span class="nav-text">四个输出是四个注意力头吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#4-V-%E9%87%8C%E9%9D%A2%E8%A3%85%E7%9A%84%E6%98%AF%E5%80%99%E9%80%89%E7%AD%94%E6%A1%88%E5%90%97%EF%BC%9F"><span class="nav-number">4.</span> <span class="nav-text">4. V 里面装的是候选答案吗？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#5-%E5%90%8C%E4%B8%80%E4%B8%AA-Token-%E6%AF%8F%E6%AC%A1%E7%AE%97%E5%87%BA%E7%9A%84-KV-%E9%83%BD%E4%B8%80%E6%A0%B7%E5%90%97%EF%BC%9F"><span class="nav-number">5.</span> <span class="nav-text">5. 同一个 Token 每次算出的 KV 都一样吗？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#6-HTTP-%E8%AF%B7%E6%B1%82%E9%83%BD%E7%BB%93%E6%9D%9F%E4%BA%86%EF%BC%8C%E4%B8%8B%E4%B8%80%E8%BD%AE%E6%80%8E%E4%B9%88%E5%A4%8D%E7%94%A8%EF%BC%9F"><span class="nav-number">6.</span> <span class="nav-text">6. HTTP 请求都结束了，下一轮怎么复用？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%8B%E4%B8%80%E6%AC%A1%E6%8E%A5%E7%9D%80%E7%9C%8B"><span class="nav-number">7.</span> <span class="nav-text">下一次接着看</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BB%B6%E4%BC%B8%E9%98%85%E8%AF%BB"><span class="nav-number">8.</span> <span class="nav-text">延伸阅读</span></a></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author site-overview-item animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="xychen5"
+      src="/assets/media/site/avatar.jpg">
+  <p class="site-author-name" itemprop="name">xychen5</p>
+  <div class="site-description" itemprop="description">Freiheit Weht</div>
+</div>
+<div class="site-state-wrap site-overview-item animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">70</span>
+          <span class="site-state-item-name">posts</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">12</span>
+        <span class="site-state-item-name">categories</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">38</span>
+        <span class="site-state-item-name">tags</span></a>
+      </div>
+  </nav>
+</div>
+  <div class="links-of-author site-overview-item animated">
+      <span class="links-of-author-item">
+        <a href="https://github.com/xychen5?tab=repositories" title="GitHub → https:&#x2F;&#x2F;github.com&#x2F;xychen5?tab&#x3D;repositories" rel="noopener" target="_blank"><i class="fab fa-github fa-fw"></i>GitHub</a>
+      </span>
+      <span class="links-of-author-item">
+        <a href="mailto:cxynash5@gmail.com" title="E-Mail → mailto:cxynash5@gmail.com" rel="noopener" target="_blank"><i class="fa fa-envelope fa-fw"></i>E-Mail</a>
+      </span>
+  </div>
+  <div class="cc-license site-overview-item animated" itemprop="license">
+    <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" class="cc-opacity" rel="noopener" target="_blank"><img src="https://cdn.jsdelivr.net/npm/@creativecommons/vocabulary@2020.11.3/assets/license_badges/small/by_nc_sa.svg" alt="Creative Commons"></a>
+  </div>
+
+
+
+        </div>
+      </div>
+        <div class="back-to-top animated" role="button" aria-label="Back to top">
+          <i class="fa fa-arrow-up"></i>
+          <span>0%</span>
+        </div>
+    </div>
+  </aside>
+  <div class="sidebar-dimmer"></div>
+
+
+    </header>
+
+    
+  <div class="reading-progress-bar"></div>
+  <a role="button" class="book-mark-link book-mark-link-fixed"></a>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="en">
+    <link itemprop="mainEntityOfPage" href="https://xychen5.github.io/2026/12/18/transformer-inference/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/assets/media/site/avatar.jpg">
+      <meta itemprop="name" content="xychen5">
+      <meta itemprop="description" content="Freiheit Weht">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="LuftBallon">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Transformer 推理笔记
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">Posted on</span>
+      
+
+      <time title="Created: 2026-12-18 16:15:00 / Modified: 16:18:47" itemprop="dateCreated datePublished" datetime="2026-12-18T16:15:00+08:00">2026-12-18</time>
+    </span>
+
+  
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody">
+        <p>我原来把 Prefill 理解为读题，把 Decode 理解为答题。直到我想把推理过程写成一个循环，才发现有个问题。第一次进循环时，我要把哪个 Token 传给模型？</p>
+<p><strong>第一个输出 Token 已经可以从 Prefill 的结果里采样出来了。</strong> 那么，它的 K 和 V 也已经在缓存里了吗？</p>
+<p>这篇笔记就从这个问题开始。用一个四个 Token 的例子走一遍，再回到我最初想弄明白的事，为什么上一次 HTTP 请求结束了，下一次还能省掉一大段计算。</p>
+<h2 id="1-Prefill-和-Decode-在哪里交接？"><a href="#1-Prefill-和-Decode-在哪里交接？" class="headerlink" title="1. Prefill 和 Decode 在哪里交接？"></a>1. Prefill 和 Decode 在哪里交接？</h2><p>假设模型收到的完整提示词（系统指令、历史消息和用户问题等）只有四个 Token，记作 A、B、C、D。模型接着生成 E、F、G。先看常规自回归推理，假设没有命中前缀缓存。</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>这次送进模型的 Token</th>
+<th>算完后 KV Cache 里有谁</th>
+<th>采样结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Prefill</td>
+<td>A B C D</td>
+<td>A B C D</td>
+<td>E</td>
+</tr>
+<tr>
+<td>Decode 第 1 步</td>
+<td>E</td>
+<td>A B C D E</td>
+<td>F</td>
+</tr>
+<tr>
+<td>Decode 第 2 步</td>
+<td>F</td>
+<td>A B C D E F</td>
+<td>G</td>
+</tr>
+</tbody></table>
+<p>第一行最容易看错。模型算完 D 这个位置的最终隐藏向量，用它预测下一个 Token，采样得到了 E。此时 E 还只是一个整数 ID，连 Embedding 都没查过。等到下一次把 E 送进模型，各层才会算出 E 的 K 和 V。</p>
+<p>如果生成到 G 就停，这次推理甚至不需要计算 G 的 KV。</p>
+<h2 id="2-一个-Token-怎么变成向量？"><a href="#2-一个-Token-怎么变成向量？" class="headerlink" title="2. 一个 Token 怎么变成向量？"></a>2. 一个 Token 怎么变成向量？</h2><p>Tokenizer 把文本切成 Token，返回整数 ID。Embedding 用每个 ID 去权重表里查一行。假设隐藏维度是 4096，四个 ID 就变成一个四行的矩阵。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Token IDs       [ A, B, C, D ]      4 个整数</span><br><span class="line">                       ↓</span><br><span class="line">Embedding       [ xA, xB, xC, xD ]   4 × 4096</span><br></pre></td></tr></table></figure>
+
+<p>在采用 Pre-RMSNorm 的模型里，每行向量进入注意力模块之前，先各自做一次 RMSNorm。</p>
+<h3 id="已经归一化了，为什么还要乘-γ？"><a href="#已经归一化了，为什么还要乘-γ？" class="headerlink" title="已经归一化了，为什么还要乘 γ？"></a>已经归一化了，为什么还要乘 γ？</h3><p>取一个简单的向量 x = [3, 4]。先把两个分量平方、取平均、开方，得到均方根。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">rms = √((3² + 4²) / 2) ≈ 3.536</span><br><span class="line">z   = x / rms           ≈ [0.849, 1.131]</span><br></pre></td></tr></table></figure>
+
+<p>换成 [30, 40]，结果也一样。这里为方便手算忽略了分母中防止除零的小量 ε。这一步用同一个数除每个分量，保留方向，把向量长度统一到 √2。</p>
+<p>接下来乘一个学出来的向量 γ。假设 γ = [2, 0.5]，结果就变成 [1.698, 0.566]。这次每个维度可以单独缩放，方向也能改变。同一层里，四个 Token 各算各的 rms，共用同一组 γ。</p>
+<p>我一开始不明白，后面马上就要乘投影矩阵了，为什么还需要 γ？把 γ 写成对角矩阵就看得很清楚了。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Q = (z × diag(γ)) × Wq</span><br><span class="line">  = z × (diag(γ) × Wq)</span><br></pre></td></tr></table></figure>
+
+<p>如果后面直接接可自由训练的线性投影，确实可以把 γ 合并进权重。训练时单独保留它，调一个 γ 分量就能一起改变该输入维度对 Q、K、V 三条路径的贡献。两种写法能表达相同的函数，优化时更新参数的方式不同。对训练好的模型，直接删掉 γ 会漏掉这次缩放。</p>
+<h2 id="3-QKV-都能独立计算，Token-什么时候开始交流？"><a href="#3-QKV-都能独立计算，Token-什么时候开始交流？" class="headerlink" title="3. QKV 都能独立计算，Token 什么时候开始交流？"></a>3. QKV 都能独立计算，Token 什么时候开始交流？</h2><p>先只看第一层的一个注意力头。每个位置把自己的归一化向量 z 乘以三组投影矩阵。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">          A       B       C       D</span><br><span class="line">          ↓       ↓       ↓       ↓</span><br><span class="line">查询 Q    qA      qB      qC      qD</span><br><span class="line">键   K    kA      kB      kC      kD</span><br><span class="line">值   V    vA      vB      vC      vD</span><br></pre></td></tr></table></figure>
+
+<p>算 qC、kC、vC 时只需要 zC 和权重。<strong>到了用 qC 去匹配 kA、kB、kC 的时候，C 才开始读取其他位置的信息。</strong> 为突出这一步，这里略去位置编码，下一次再拆开看。</p>
+<h3 id="Self-和-Causal-分别指什么？"><a href="#Self-和-Causal-分别指什么？" class="headerlink" title="Self 和 Causal 分别指什么？"></a>Self 和 Causal 分别指什么？</h3><p>Self 表示 Q、K、V 都来自同一条序列。Causal 限定了查询能看到的范围。以 C 为例，它可以看 A、B 和自己，看不到 D。</p>
+<p>假设 Q 和 K 做完点积并缩放，C 这一行得到如下分数。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">                   A      B      C      D</span><br><span class="line">匹配分数            0      1      2      9</span><br><span class="line">加因果 Mask         0      1      2     -∞</span><br><span class="line">逐行 Softmax     0.09   0.24   0.67     0</span><br></pre></td></tr></table></figure>
+
+<p>虽然 D 的分数最高，加上 Mask 后它的权重是 0。训练时，C 位置要预测的恰好就是 D。如果让它看到 D，就把答案提前交给了模型。</p>
+<h3 id="三个权重为什么能算出一个二维向量？"><a href="#三个权重为什么能算出一个二维向量？" class="headerlink" title="三个权重为什么能算出一个二维向量？"></a>三个权重为什么能算出一个二维向量？</h3><p>权重有几个，取决于查询了几个位置。结果有几维，取决于每个 V 有几维。假设每个 V 只有两个分量，省略权重为零的 D。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">yC = 0.09 × [10, 0]</span><br><span class="line">   + 0.24 × [0, 10]</span><br><span class="line">   + 0.67 × [2, 2]</span><br><span class="line">   ≈ [2.24, 3.74]</span><br></pre></td></tr></table></figure>
+
+<p>这个 yC 就是 C 在这个头的注意力输出（Attention Output），也叫上下文向量（Context Vector）。Q 和 K 决定从各个位置取多少，V 提供实际取回的内容。三组投影权重都能通过训练学习，这就是我理解的「可学习的加权信息检索」。</p>
+<h3 id="四个输出是四个注意力头吗？"><a href="#四个输出是四个注意力头吗？" class="headerlink" title="四个输出是四个注意力头吗？"></a>四个输出是四个注意力头吗？</h3><p>一个头就会给 A、B、C、D 各算一个输出。算 yD 需要的是各位置已经准备好的 K 和 V，无需等 yA、yB、yC 算完。因此即使有因果约束，四行也能一起算。</p>
+<table>
+<thead>
+<tr>
+<th>单个头，假设每头 128 维</th>
+<th>Prefill 处理 A 到 D</th>
+<th>Decode 处理 E</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>新算的 Q</td>
+<td>4 × 128</td>
+<td>1 × 128</td>
+</tr>
+<tr>
+<td>参与计算的 K、V 各自的形状</td>
+<td>4 × 128</td>
+<td>5 × 128</td>
+</tr>
+<tr>
+<td>注意力权重</td>
+<td>4 × 4</td>
+<td>1 × 5</td>
+</tr>
+<tr>
+<td>注意力输出</td>
+<td>4 × 128</td>
+<td>1 × 128</td>
+</tr>
+</tbody></table>
+<p>如果有 32 个这样的查询头，把各头输出沿最后一维拼起来，Prefill 就得到 4 × 4096。再经过输出投影、残差连接和前馈网络等计算，才得到送往下一层的四行隐藏状态。</p>
+<p><strong>同一层的不同位置可以并行算。下一层的 QKV 要用上一层的输出。</strong> 这两句话放在一起，也就解释了为什么第二层算 kC 时，虽然只读 C 那一行，却已经能受到 A 和 B 的影响。</p>
+<h2 id="4-V-里面装的是候选答案吗？"><a href="#4-V-里面装的是候选答案吗？" class="headerlink" title="4. V 里面装的是候选答案吗？"></a>4. V 里面装的是候选答案吗？</h2><p>如果输入是「法国的首都是」，模型可以接着写出「巴黎」，即使前文从没出现过「巴黎」。从哪里选出了这个词？</p>
+<p>Q 和 K 的点积给<strong>上下文位置</strong>打分。到了最后一层，取最后位置的隐藏状态，经过最终归一化和 LM Head，才得到<strong>词表中各个候选 Token</strong> 的分数（logits）。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">假设上下文有 4 个位置，词表有 150000 项</span><br><span class="line"></span><br><span class="line">一个头的最后一行查询    [1, 128]  × [128, 4]        → 4 个位置分数</span><br><span class="line">最后位置经过 LM Head   [1, 4096] × [4096, 150000]  → 150000 个词表分数</span><br></pre></td></tr></table></figure>
+
+<p>从词表分数中选出下一个 ID，就回到了开头表格里的 E。接下来仍然用同一个模型，只是这次输入一行，沿用之前四行的 KV。</p>
+<h2 id="5-同一个-Token-每次算出的-KV-都一样吗？"><a href="#5-同一个-Token-每次算出的-KV-都一样吗？" class="headerlink" title="5. 同一个 Token 每次算出的 KV 都一样吗？"></a>5. 同一个 Token 每次算出的 KV 都一样吗？</h2><p>把两次输入并排放一下。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">请求一    A  B  C  D</span><br><span class="line">请求二    A  B  C  X</span><br></pre></td></tr></table></figure>
+
+<p>在模型权重、位置和计算配置相同的前提下，前三个位置看不到最后一位。第一层的前三行输出相同，第二层拿到的前三行输入也相同。逐层推下去，<strong>每一层都可以复用自己之前算出的 A、B、C 的 KV</strong>。</p>
+<p>如果把第二次输入改成 X B C D 呢？在常见的 RoPE 模型里，第一层 C 的输入嵌入和位置没变，它的 K、V 仍可相同。但 C 第一次做注意力时就能看到 X，第二层 C 的 K、V 也就可能变了。这就是为什么常规缓存要从头匹配。</p>
+<p>Decode 每一步只需要新位置的 Q，配合各层历史的 K、V。过去的 Q 已经完成了各自的查询，后面用不上。这也是 KV Cache 名字里没有 Q 的原因。</p>
+<h2 id="6-HTTP-请求都结束了，下一轮怎么复用？"><a href="#6-HTTP-请求都结束了，下一轮怎么复用？" class="headerlink" title="6. HTTP 请求都结束了，下一轮怎么复用？"></a>6. HTTP 请求都结束了，下一轮怎么复用？</h2><p>HTTP 请求结束时，推理引擎可以把暂时无人使用的 KV 数据块留在显存里。下一次请求即使带着完整的对话历史过来，引擎也能先对 Token 做匹配，再决定哪些位置需要算。</p>
+<p>以分块前缀缓存为例，假设每两个 Token 一个块。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">请求一    [A B] [C D] [E F]</span><br><span class="line">请求二    [A B] [C D] [X Y]</span><br><span class="line"></span><br><span class="line">h1 = hash(A, B)</span><br><span class="line">h2 = hash(h1, C, D)</span><br><span class="line">h3 = hash(h2, E, F)</span><br></pre></td></tr></table></figure>
+
+<p>第二次请求的前两个块都能匹配。把上一个块的哈希放进下一个块的计算里，就能区分 A B C D 和 X Y C D 中的同一段 C D。</p>
+<p>多轮对话很适合这种复用。系统指令和工具定义保持稳定，把用户消息、模型回复和工具结果依次追加。反过来，如果每次都把当前时间写到系统指令开头，即使后面有几万字没变，也可能从时间变化的位置开始重算。</p>
+<p>相同前缀只说明计算可以复用。实际能否命中，还取决于缓存块是否保留、请求能否路由到持有它的实例，以及服务的分块和隔离策略。命中以后，新 Token 做注意力时仍要读取历史 KV。</p>
+<h2 id="下一次接着看"><a href="#下一次接着看" class="headerlink" title="下一次接着看"></a>下一次接着看</h2><p>现在还有一个问题。假如把 A 和 B 两组 K、V 一起交换顺序，C 对它们的加权求和会变吗？下一次从这里看 RoPE 怎么把位置引入 Q 和 K。之后再拆解残差连接、MLP 和多层堆叠。</p>
+<h2 id="延伸阅读"><a href="#延伸阅读" class="headerlink" title="延伸阅读"></a>延伸阅读</h2><ul>
+<li><a target="_blank" rel="noopener" href="https://akiyax.github.io/vllm-pd-disaggregation/reference/prefill-walkthrough.html">Prefill 全过程：哪一步用了哪个权重</a></li>
+<li><a target="_blank" rel="noopener" href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">NVIDIA 的大模型推理优化图解</a></li>
+<li><a target="_blank" rel="noopener" href="https://docs.vllm.ai/en/latest/design/prefix_caching/">vLLM 的前缀缓存设计</a></li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          
+
+<div class="post-copyright">
+<ul>
+  <li class="post-copyright-author">
+      <strong>Post author:  </strong>xychen5
+  </li>
+  <li class="post-copyright-link">
+      <strong>Post link: </strong>
+      <a href="https://xychen5.github.io/2026/12/18/transformer-inference/" title="Transformer 推理笔记">https://xychen5.github.io/2026/12/18/transformer-inference/</a>
+  </li>
+  <li class="post-copyright-license">
+    <strong>Copyright Notice:  </strong>All articles in this blog are licensed under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener" target="_blank"><i class="fab fa-fw fa-creative-commons"></i>BY-NC-SA</a> unless stating additionally.
+  </li>
+</ul>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Transformer/" rel="tag"># Transformer</a>
+              <a href="/tags/LLM/" rel="tag"># LLM</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2024/03/28/patternDesign-visitor/" rel="prev" title="patternDesign-visitor 新的观察者模式的写法">
+                  <i class="fa fa-chevron-left"></i> patternDesign-visitor 新的观察者模式的写法
+                </a>
+            </div>
+            <div class="post-nav-item">
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+
+<div class="copyright">
+  &copy; 
+  <span itemprop="copyrightYear">2026</span>
+  <span class="with-love">
+    <i class="fa fa-heart"></i>
+  </span>
+  <span class="author" itemprop="copyrightHolder">xychen5</span>
+</div>
+
+    </div>
+  </footer>
+
+  
+  <script src="https://cdn.jsdelivr.net/npm/animejs@3.2.1/lib/anime.min.js" integrity="sha256-XL2inqUJaslATFnHdJOi9GfQ60on8Wx1C2H8DYiN1xY=" crossorigin="anonymous"></script>
+<script src="/js/comments.js"></script><script src="/js/utils.js"></script><script src="/js/motion.js"></script><script src="/js/next-boot.js"></script><script src="/js/bookmark.js"></script>
+
+  
+
+
+
+
+
+  
+
+
+
+
+  
+
+  <script class="next-config" data-name="enableMath" type="application/json">true</script><script class="next-config" data-name="mathjax" type="application/json">{"enable":true,"tags":"none","js":{"url":"https://cdn.jsdelivr.net/npm/mathjax@3.2.0/es5/tex-mml-chtml.js","integrity":"sha256-r+3itOMtGGjap0x+10hu6jW/gZCzxHsoKrOd7gyRSGY="}}</script>
+<script src="/js/third-party/math/mathjax.js"></script>
+
+
+
+</body>
+</html>
