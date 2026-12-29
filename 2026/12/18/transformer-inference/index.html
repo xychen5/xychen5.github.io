@@ -28,7 +28,7 @@
 <meta property="og:description" content="用户　请告诉我中国的首都是哪里？ 助手　中国的首都是北京。  我用这段对话走一遍 Decoder-only Transformer 的推理过程。先看模型如何读完问题、生成第一个 Token，再看它如何接着写完一句话，最后追踪第二轮对话还能复用哪些计算。 正文按计算顺序写。读到某一步想看具体推导，可以点文中的链接，或直接跳到我的追问。  输入 Tokenizer → Embedding从文本到每个">
 <meta property="og:locale" content="en_US">
 <meta property="article:published_time" content="2026-12-18T08:15:00.000Z">
-<meta property="article:modified_time" content="2026-12-29T02:28:35.552Z">
+<meta property="article:modified_time" content="2026-12-29T12:14:46.216Z">
 <meta property="article:author" content="xychen5">
 <meta property="article:tag" content="Transformer">
 <meta property="article:tag" content="LLM">
@@ -234,7 +234,7 @@
         <i class="far fa-calendar-check"></i>
       </span>
       <span class="post-meta-item-text">Edited on</span>
-      <time title="Modified: 2026-12-29 10:28:35" itemprop="dateModified" datetime="2026-12-29T10:28:35+08:00">2026-12-29</time>
+      <time title="Modified: 2026-12-29 20:14:46" itemprop="dateModified" datetime="2026-12-29T20:14:46+08:00">2026-12-29</time>
     </span>
 
   
@@ -262,7 +262,7 @@
 <a href="#RoPE"><b>RoPE</b><span>按位置旋转 Q 和 K</span></a>
 <a href="#因果自注意力"><b>Causal Self-Attention</b><span>从可见位置提取信息</span></a>
 <a href="#多头注意力与残差连接"><b>多头拼接 → 输出投影 → 残差</b><span>合并各头的结果，加回输入</span></a>
-<a href="#第二次归一化与前馈网络"><b>RMSNorm → MLP → 残差</b><span>更新每行向量，送入下一层</span></a>
+<a href="#第二次归一化与前馈网络"><b>RMSNorm → MLP → 残差</b><span>在每个位置组合特征，更新隐藏状态</span></a>
 <div class="tf-stage">输出</div>
 <a href="#从隐藏向量到下一个-Token"><b>Final Norm → LM Head → 采样</b><span>给词表打分，选出下一个 ID</span></a>
 <div class="tf-stage">推理与缓存</div>
@@ -323,10 +323,16 @@
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">H = X + Attention(RMSNorm₁(X))</span><br></pre></td></tr></table></figure>
 
 <p>上式把从 QKV 投影到输出投影的计算合写成 Attention。输入 X 还沿着一条<a href="#%E5%A4%9A%E5%A4%B4%E4%B8%8E%E6%AE%8B%E5%B7%AE">残差连接</a>直接到达加号。得到的 H 既有原来的输入，也有这次从上下文中取回的更新。</p>
-<h2 id="第二次归一化与前馈网络"><a href="#第二次归一化与前馈网络" class="headerlink" title="第二次归一化与前馈网络"></a>第二次归一化与前馈网络</h2><p>H 经过另一组 RMSNorm，进入前馈网络（MLP）。MLP 用线性变换和非线性激活分别加工每一行，输出维度回到 4096，再和 H 相加。</p>
-<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">X下一层 = H + MLP(RMSNorm₂(H))</span><br></pre></td></tr></table></figure>
+<h2 id="第二次归一化与前馈网络"><a href="#第二次归一化与前馈网络" class="headerlink" title="第二次归一化与前馈网络"></a>第二次归一化与前馈网络</h2><p>到这里，我用三句话记住一个 Transformer Block 里各个模块的分工。</p>
+<blockquote>
+<p>Attention：跨 Token 的信息交互与融合。<br>MLP：单个 Token 内部的特征识别、组合、增强与抑制。<br>Residual：将这些变化累加到当前 Token 的隐藏表示中。</p>
+</blockquote>
+<p>回到「请告诉我中国的首都是哪里？」这句话。经过注意力和第一次残差相加，矩阵 H 的最后一行已经可以同时带有「中国」和「问首都」的线索。接下来，前馈网络（MLP，多层感知机）只读这一行，就能对这两条线索的组合产生响应。其余位置也用同一套权重，各算各的。</p>
+<p>以一个两层、使用 ReLU 激活的 MLP 为例，取 H 中的一行 h，跟着它走一遍。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">z  = RMSNorm₂(h)       4096 维</span><br><span class="line">a  = ReLU(zW₁ + b₁)   16384 维</span><br><span class="line">Δh = aW₂ + b₂          4096 维</span><br><span class="line">h′ = h + Δh            4096 维</span><br></pre></td></tr></table></figure>
 
-<p>这一步给出了整个 Block 的输出，也就是各位置新的隐藏状态（Hidden State）。<a href="#MLP-%E4%B8%8E%E5%B1%82%E9%97%B4%E4%BE%9D%E8%B5%96">第二层从这批隐藏状态开始</a>，使用自己的权重重新计算 Q、K、V。这样一层接一层，直到最后一个 Block。</p>
+<p>W₁ 的每一列决定一个中间神经元对哪些特征组合敏感。ReLU 把负数置零，保留正数。W₂ 的每一行决定相应神经元激活后，往哪些方向修改 h。修改量可以为负，所以最后那个加号也能削弱已有的特征。具体可以<a href="#MLP-%E4%B8%8E%E5%B1%82%E9%97%B4%E4%BE%9D%E8%B5%96">手算「一股苹果」和「一口苹果」</a>。</p>
+<p>把所有位置的 h′ 合在一起，就得到了这个 Block 输出的隐藏状态（Hidden State）。下一层从这里开始，用自己的权重重新计算 Q、K、V。</p>
 <h2 id="从隐藏向量到下一个-Token"><a href="#从隐藏向量到下一个-Token" class="headerlink" title="从隐藏向量到下一个 Token"></a>从隐藏向量到下一个 Token</h2><p>生成第一个 Token 时，取最后一个输入位置的隐藏状态。它已经能利用前文的信息，经过最后一次归一化和 LM Head 的线性投影，就得到<a href="#LM-Head-%E4%B8%8E%E9%87%87%E6%A0%B7">整个词表的分数</a>（logits）。</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">最后位置的隐藏状态       [1 × 4096]</span><br><span class="line">          ↓ Final Norm</span><br><span class="line">          ↓ LM Head</span><br><span class="line">词表分数（假设 15 万项） [1 × 150000]</span><br><span class="line">          ↓ 采样</span><br><span class="line">一个 Token ID            「中国」</span><br></pre></td></tr></table></figure>
 
@@ -421,8 +427,8 @@
 <p>到这里，第二轮又回到了输出头。假设这次回答是「法国的首都是巴黎。」，模型会从新的最后一个输入位置预测「法国」，接着逐步生成余下的内容。</p>
 <h2 id="我的追问"><a href="#我的追问" class="headerlink" title="我的追问"></a>我的追问</h2><ul>
 <li><strong>输入</strong>　<a href="#%E8%BE%93%E5%85%A5%E4%B8%8E%E8%AF%8D%E5%B5%8C%E5%85%A5">词嵌入</a> · <a href="#RMSNorm-%E7%9A%84%E7%BC%A9%E6%94%BE">RMSNorm</a> · <a href="#QKV-%E7%9A%84%E5%88%86%E5%B7%A5">QKV</a></li>
-<li><strong>层内</strong>　<a href="#RoPE-%E7%9A%84%E6%97%8B%E8%BD%AC%E4%B8%8E%E9%A2%91%E7%8E%87">RoPE</a> · <a href="#%E8%87%AA%E6%B3%A8%E6%84%8F%E5%8A%9B%E4%B8%8E%E6%8E%A9%E7%A0%81">自注意力</a> · <a href="#%E5%A4%9A%E5%A4%B4%E4%B8%8E%E6%AE%8B%E5%B7%AE">多头与残差</a></li>
-<li><strong>生成</strong>　<a href="#MLP-%E4%B8%8E%E5%B1%82%E9%97%B4%E4%BE%9D%E8%B5%96">MLP</a> · <a href="#LM-Head-%E4%B8%8E%E9%87%87%E6%A0%B7">LM Head</a> · <a href="#Prefill-%E4%B8%8E%E9%A6%96%E4%B8%AA%E8%BE%93%E5%87%BA">Prefill</a></li>
+<li><strong>层内</strong>　<a href="#RoPE-%E7%9A%84%E6%97%8B%E8%BD%AC%E4%B8%8E%E9%A2%91%E7%8E%87">RoPE</a> · <a href="#%E8%87%AA%E6%B3%A8%E6%84%8F%E5%8A%9B%E4%B8%8E%E6%8E%A9%E7%A0%81">自注意力</a> · <a href="#%E5%A4%9A%E5%A4%B4%E4%B8%8E%E6%AE%8B%E5%B7%AE">多头与残差</a> · <a href="#MLP-%E4%B8%8E%E5%B1%82%E9%97%B4%E4%BE%9D%E8%B5%96">MLP</a></li>
+<li><strong>生成</strong>　<a href="#LM-Head-%E4%B8%8E%E9%87%87%E6%A0%B7">LM Head</a> · <a href="#Prefill-%E4%B8%8E%E9%A6%96%E4%B8%AA%E8%BE%93%E5%87%BA">Prefill</a></li>
 <li><strong>缓存</strong>　<a href="#KV-Cache-%E7%9A%84%E5%A4%8D%E7%94%A8">KV Cache</a> · <a href="#%E8%B7%A8%E8%AF%B7%E6%B1%82%E7%9A%84%E5%89%8D%E7%BC%80%E7%BC%93%E5%AD%98">前缀缓存</a></li>
 </ul>
 <h3 id="输入与词嵌入"><a href="#输入与词嵌入" class="headerlink" title="输入与词嵌入"></a>输入与词嵌入</h3><h4 id="模型收到的只有我问的那句话吗？"><a href="#模型收到的只有我问的那句话吗？" class="headerlink" title="模型收到的只有我问的那句话吗？"></a>模型收到的只有我问的那句话吗？</h4><p>第一轮除了用户问题（UP），通常还有系统指令（SP）、角色标记和分隔符。第二轮还可能带着上一轮问答、工具定义和调用结果。模型实际接收的是聊天模板渲染后再经过 Tokenizer 编码的序列。</p>
@@ -702,14 +708,95 @@
 <h4 id="已经算出了注意力输出，直接送给-MLP-不行吗？"><a href="#已经算出了注意力输出，直接送给-MLP-不行吗？" class="headerlink" title="已经算出了注意力输出，直接送给 MLP 不行吗？"></a>已经算出了注意力输出，直接送给 MLP 不行吗？</h4><p>可以这样设计。加上残差连接以后，注意力分支可以专心学习对已有表示的修改。比如原来的一行是 [3, 4]，希望更新成 [3.2, 3.9]。有残差时，分支只需要给出 [0.2, −0.1]。</p>
 <p>如果这一层无需修改输入，分支输出零向量，原来的信息就能往后传。反向传播时，加法也给梯度提供了一条直接通路。</p>
 <p><a href="#%E5%A4%9A%E5%A4%B4%E6%B3%A8%E6%84%8F%E5%8A%9B%E4%B8%8E%E6%AE%8B%E5%B7%AE%E8%BF%9E%E6%8E%A5">↑ 回到正文 · 多头注意力与残差连接</a></p>
-<h3 id="MLP-与层间依赖"><a href="#MLP-与层间依赖" class="headerlink" title="MLP 与层间依赖"></a>MLP 与层间依赖</h3><h4 id="第二层的「猫」，还是从同一张-Embedding-表里查出来的吗？"><a href="#第二层的「猫」，还是从同一张-Embedding-表里查出来的吗？" class="headerlink" title="第二层的「猫」，还是从同一张 Embedding 表里查出来的吗？"></a>第二层的「猫」，还是从同一张 Embedding 表里查出来的吗？</h4><p>第一层的「猫」从 Embedding 表中查出。经过注意力、残差和 MLP，第一层输出中对应「猫」的那一行就是下一层的输入。它已经有机会融合「小明」的信息。第二层用自己的 RMSNorm 和三个投影矩阵，把这行新的隐藏状态变成新的 Q、K、V。</p>
+<h3 id="MLP-与层间依赖"><a href="#MLP-与层间依赖" class="headerlink" title="MLP 与层间依赖"></a>MLP 与层间依赖</h3><h4 id="Attention-已经融合了上下文，MLP-还要加工什么？"><a href="#Attention-已经融合了上下文，MLP-还要加工什么？" class="headerlink" title="Attention 已经融合了上下文，MLP 还要加工什么？"></a>Attention 已经融合了上下文，MLP 还要加工什么？</h4><blockquote>
+<p>我买了一股苹果。<br>我咬了一口苹果。</p>
+</blockquote>
+<p>假设两句话里的「苹果」都是一个 Token。光看它的词嵌入，分不出是哪种苹果。注意力让「苹果」这个位置读到前面的「一股」或「一口」。我接着想问，<strong>如果这一行里还同时保留着水果和公司的信息，MLP 能把不合语境的那部分压下去吗？</strong></p>
+<p>先把一个注意力头和一个普通两层 MLP 并排看。它们最后都在做加权求和，区别在于给谁分配权重、又把什么加起来。</p>
+<table>
+<thead>
+<tr>
+<th>计算</th>
+<th>一个注意力头</th>
+<th>两层 MLP</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>跟谁匹配</td>
+<td>当前 Q 与各个可见位置的 K</td>
+<td>当前行 z 与 W₁ 的各列</td>
+</tr>
+<tr>
+<td>怎样分配权重</td>
+<td>Softmax 得到各位置的权重，总和为 1</td>
+<td>每个神经元独立激活，激活值之和不受这个约束</td>
+</tr>
+<tr>
+<td>把什么加起来</td>
+<td>这段上下文中各位置的 V</td>
+<td>训练学到的 W₂ 的各行</td>
+</tr>
+</tbody></table>
+<h4 id="MLP-也要查其他-Token-吗？"><a href="#MLP-也要查其他-Token-吗？" class="headerlink" title="MLP 也要查其他 Token 吗？"></a>MLP 也要查其他 Token 吗？</h4><p>不用。Attention 可以从「一股」所在的位置取回信息。等这条线索进入「苹果」的隐藏向量，MLP 就可以直接在这一行里检测「苹果」和「股票交易」是否同时出现。</p>
+<h4 id="最后明明做的是加法，怎么把水果的特征减弱？"><a href="#最后明明做的是加法，怎么把水果的特征减弱？" class="headerlink" title="最后明明做的是加法，怎么把水果的特征减弱？"></a>最后明明做的是加法，怎么把水果的特征减弱？</h4><p>用一个小模型手算。假设从归一化后的 z 里能读出三条线索，分别用 p、s、e 表示「苹果」「股票交易」「进食」。先让每条线索只取 0 或 1，再从中间层挑出两个神经元。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">交易相关激活 a₁ = ReLU(p + s − 1)</span><br><span class="line">进食相关激活 a₂ = ReLU(p + e − 1)</span><br></pre></td></tr></table></figure>
+
+<p>只有「苹果」这条线索时，两个神经元都输出 0。再加上一条线索，结果就分开了。</p>
+<table>
+<thead>
+<tr>
+<th>语境</th>
+<th>[p, s, e]</th>
+<th align="right">a₁</th>
+<th align="right">a₂</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>一股苹果</td>
+<td>[1, 1, 0]</td>
+<td align="right">1</td>
+<td align="right">0</td>
+</tr>
+<tr>
+<td>一口苹果</td>
+<td>[1, 0, 1]</td>
+<td align="right">0</td>
+<td align="right">1</td>
+</tr>
+</tbody></table>
+<p>接下来观察残差流里的两个方向，按「水果、公司」的顺序记录数值。假设 W₂ 中这两个神经元的输出在这两个方向上的分量如下，其他神经元和偏置的贡献暂时忽略。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Δh = a₁ × [−0.7, +0.4]</span><br><span class="line">   + a₂ × [+0.3, −0.5]</span><br></pre></td></tr></table></figure>
+
+<p>为了单独看清 MLP 做了什么，假设两句话在这两个方向上的初值相同，差别藏在「股票交易」和「进食」等其他方向上。把更新量加回 h，逐项算出 h′。</p>
+<table>
+<thead>
+<tr>
+<th>方向</th>
+<th>一股苹果</th>
+<th>一口苹果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>水果</td>
+<td>0.8 − 0.7 = <strong>0.1</strong></td>
+<td>0.8 + 0.3 = <strong>1.1</strong></td>
+</tr>
+<tr>
+<td>公司</td>
+<td>0.6 + 0.4 = <strong>1.0</strong></td>
+<td>0.6 − 0.5 = <strong>0.1</strong></td>
+</tr>
+</tbody></table>
+<p>第一句里，a₁ 是正数，但它乘上的输出向量在「水果」方向有个负分量。于是 <strong>0.8 加上 −0.7，水果特征就降到了 0.1</strong>。换成「一口」，同一套权重激活了另一个神经元，更新方向也跟着变了。</p>
+<p>这些数字表示示例向量的分量，可以超过 1。真实模型的语义特征通常分布在许多维度上，注意力也会参与消歧。这次手算展示了 MLP 怎样实现抑制，具体模型也可能只增强「公司」相关的信息，同时保留「水果」的含义。</p>
+<h4 id="为什么要先升维再降维？中间的激活能去掉吗？"><a href="#为什么要先升维再降维？中间的激活能去掉吗？" class="headerlink" title="为什么要先升维再降维？中间的激活能去掉吗？"></a>为什么要先升维再降维？中间的激活能去掉吗？</h4><p>刚才只用了两个神经元。把 4096 维变成 16384 维，就能并行计算 16384 个这样的响应。再用这些响应加权组合 W₂ 的 16384 行，每行有 4096 个分量，结果刚好可以加回 h。中间层取四倍宽只是这个例子的设计选择。</p>
+<p>如果拿掉激活函数，暂时忽略偏置，两个矩阵就能合并。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">(zW₁)W₂ = z(W₁W₂)</span><br></pre></td></tr></table></figure>
+
+<p>回看第一个神经元。没有「苹果」时，把股票线索 s 从 0 改成 1，激活值仍是 0。有「苹果」时，同样的改动却能把激活值从 0 变成 1。<strong>一条线索的作用取决于另一条线索是否出现</strong>，单个固定的线性变换做不到这一点。</p>
+<h4 id="第二层的「猫」，还是从同一张-Embedding-表里查出来的吗？"><a href="#第二层的「猫」，还是从同一张-Embedding-表里查出来的吗？" class="headerlink" title="第二层的「猫」，还是从同一张 Embedding 表里查出来的吗？"></a>第二层的「猫」，还是从同一张 Embedding 表里查出来的吗？</h4><p>第一层的「猫」从 Embedding 表中查出。经过注意力、残差和 MLP，第一层输出中对应「猫」的那一行就是下一层的输入。它已经有机会融合「小明」的信息。第二层用自己的 RMSNorm 和三个投影矩阵，把这行新的隐藏状态变成新的 Q、K、V。</p>
 <h4 id="既然同一层的-QKV-可以一起算，多层也能一起算吗？"><a href="#既然同一层的-QKV-可以一起算，多层也能一起算吗？" class="headerlink" title="既然同一层的 QKV 可以一起算，多层也能一起算吗？"></a>既然同一层的 QKV 可以一起算，多层也能一起算吗？</h4><p>同一层里，每个位置需要的输入行都已经就绪。不同层之间，第二层要等第一层给出隐藏状态。这里的依赖来自层与层之间的数据传递。</p>
-<h4 id="MLP-也要查其他-Token-吗？"><a href="#MLP-也要查其他-Token-吗？" class="headerlink" title="MLP 也要查其他 Token 吗？"></a>MLP 也要查其他 Token 吗？</h4><p>标准的逐位置 MLP 只加工本行。它收到的向量已经经过注意力，可以含有其他位置的信息。</p>
-<p><strong>接下来想弄清楚的两个问题</strong></p>
-<ul>
-<li>前馈网络为什么往往先升维再降维？</li>
-<li>一层注意力已经能看见全部历史，堆叠几十层又多学到了什么？</li>
-</ul>
+<h4 id="一层注意力已经能看见全部历史，再来一层有什么用？"><a href="#一层注意力已经能看见全部历史，再来一层有什么用？" class="headerlink" title="一层注意力已经能看见全部历史，再来一层有什么用？"></a>一层注意力已经能看见全部历史，再来一层有什么用？</h4><p>把例句补全为「昨天我花了 200 美元买了一股苹果」。如果这一层的 MLP 增强了「公司」相关的特征，下一层就可以用更新后的表示生成新的 Q，去关注前文中的「200 美元」或「昨天」。「苹果」的 K、V 也会重新计算，后面的 Token 再来查询时，就有机会读到这一层加工过的信息。<strong>每一层能看到的位置相同，但拿什么去查、能查到什么，都可以改变。</strong></p>
 <p><a href="#%E7%AC%AC%E4%BA%8C%E6%AC%A1%E5%BD%92%E4%B8%80%E5%8C%96%E4%B8%8E%E5%89%8D%E9%A6%88%E7%BD%91%E7%BB%9C">↑ 回到正文 · 第二次归一化与前馈网络</a></p>
 <h3 id="LM-Head-与采样"><a href="#LM-Head-与采样" class="headerlink" title="LM Head 与采样"></a>LM Head 与采样</h3><h4 id="V-里装着可能输出的答案吗？"><a href="#V-里装着可能输出的答案吗？" class="headerlink" title="V 里装着可能输出的答案吗？"></a>V 里装着可能输出的答案吗？</h4><p>回到开头。「请告诉我中国的首都是哪里？」这句里连「北京」都没出现。类似地，输入「法国的首都是」，模型也能接出「巴黎」。如果只能在已有的 V 里挑一个词，这件事就解释不通。</p>
 <p>关键在于两次打分面对的候选集合不同。假设当前有 n 个位置，词表有 15 万项。</p>
