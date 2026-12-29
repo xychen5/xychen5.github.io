@@ -20,15 +20,15 @@
 
 <script class="next-config" data-name="main" type="application/json">{"hostname":"xychen5.github.io","root":"/","images":"/images","scheme":"Pisces","darkmode":false,"version":"8.10.0","exturl":false,"sidebar":{"position":"right","display":"always","padding":18,"offset":12,"width":300},"copycode":false,"bookmark":{"enable":true,"color":"#222","save":"auto"},"mediumzoom":false,"lazyload":false,"pangu":false,"comments":{"style":"tabs","active":"gitalk","storage":true,"lazyload":false,"nav":{"changyan":{"text":"Load Disqus","order":-2},"gitalk":{"order":-1}}},"stickytabs":false,"motion":{"enable":true,"async":false,"transition":{"post_block":"zoomIn","post_header":"zoomIn","post_body":"zoomIn","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"prism":false,"i18n":{"placeholder":"Searching...","empty":"We didn't find any results for the search: ${query}","hits_time":"${hits} results found in ${time} ms","hits":"${hits} results found"}}</script><script src="/js/config.js"></script>
 
-  <meta name="description" content="问模型「中国的首都是哪里？」，它怎么一步步答出「北京」？按下面的顺序走一遍 Decoder-only Transformer，也可以点模块直接看问题。  输入 Tokenizer → Embedding一句话怎么变成一排向量？ Transformer Block × N RMSNorm已经归一化了，为什么还要乘 γ？ QKV 投影一个 Token 为什么要有三份向量？ RoPE位置信息在哪一步加入">
+  <meta name="description" content="问模型「中国的首都是哪里？」，它怎么一步步答出「北京」？按下面的顺序走一遍 Decoder-only Transformer，也可以点模块直接看问题。  输入 Tokenizer → Embedding一句话怎么变成一排向量？ Transformer Block × N RMSNorm已经归一化了，为什么还要乘 γ？ QKV 投影一个 Token 为什么要有三份向量？ RoPE一个位置怎么变成 6">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Transformer 推理笔记">
 <meta property="og:url" content="https://xychen5.github.io/2026/12/18/transformer-inference/index.html">
 <meta property="og:site_name" content="LuftBallon">
-<meta property="og:description" content="问模型「中国的首都是哪里？」，它怎么一步步答出「北京」？按下面的顺序走一遍 Decoder-only Transformer，也可以点模块直接看问题。  输入 Tokenizer → Embedding一句话怎么变成一排向量？ Transformer Block × N RMSNorm已经归一化了，为什么还要乘 γ？ QKV 投影一个 Token 为什么要有三份向量？ RoPE位置信息在哪一步加入">
+<meta property="og:description" content="问模型「中国的首都是哪里？」，它怎么一步步答出「北京」？按下面的顺序走一遍 Decoder-only Transformer，也可以点模块直接看问题。  输入 Tokenizer → Embedding一句话怎么变成一排向量？ Transformer Block × N RMSNorm已经归一化了，为什么还要乘 γ？ QKV 投影一个 Token 为什么要有三份向量？ RoPE一个位置怎么变成 6">
 <meta property="og:locale" content="en_US">
 <meta property="article:published_time" content="2026-12-18T08:15:00.000Z">
-<meta property="article:modified_time" content="2026-12-18T08:27:24.151Z">
+<meta property="article:modified_time" content="2026-12-29T02:20:00.275Z">
 <meta property="article:author" content="xychen5">
 <meta property="article:tag" content="Transformer">
 <meta property="article:tag" content="LLM">
@@ -125,7 +125,7 @@
       <div class="sidebar-panel-container">
         <!--noindex-->
         <div class="post-toc-wrap sidebar-panel">
-            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#Tokenizer-%E4%B8%8E-Embedding"><span class="nav-number">1.</span> <span class="nav-text">Tokenizer 与 Embedding</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%A8%A1%E5%9E%8B%E6%94%B6%E5%88%B0%E7%9A%84%E5%8F%AA%E6%9C%89%E6%88%91%E9%97%AE%E7%9A%84%E9%82%A3%E5%8F%A5%E8%AF%9D%E5%90%97%EF%BC%9F"><span class="nav-number">1.1.</span> <span class="nav-text">模型收到的只有我问的那句话吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#RMSNorm"><span class="nav-number">2.</span> <span class="nav-text">RMSNorm</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%AF%8F%E4%B8%AA-Token-%E8%87%AA%E5%B7%B1%E7%AE%97%EF%BC%8C%E8%BF%98%E6%98%AF%E6%95%B4%E5%8F%A5%E8%AF%9D%E4%B8%80%E8%B5%B7%E7%AE%97%EF%BC%9F"><span class="nav-number">2.1.</span> <span class="nav-text">每个 Token 自己算，还是整句话一起算？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%83%BD%E5%BD%92%E4%B8%80%E5%8C%96%E4%BA%86%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%98%E8%A6%81%E9%80%90%E7%BB%B4%E4%B9%98-%CE%B3%EF%BC%9F%E5%8E%BB%E6%8E%89%E4%BC%9A%E6%80%8E%E6%A0%B7%EF%BC%9F"><span class="nav-number">2.2.</span> <span class="nav-text">都归一化了，为什么还要逐维乘 γ？去掉会怎样？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#QKV-%E6%8A%95%E5%BD%B1"><span class="nav-number">3.</span> <span class="nav-text">QKV 投影</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Query-%E6%98%AF%E7%94%A8%E6%88%B7%E5%9C%A8%E5%AF%B9%E8%AF%9D%E6%A1%86%E9%87%8C%E8%BE%93%E5%85%A5%E7%9A%84%E9%97%AE%E9%A2%98%E5%90%97%EF%BC%9F"><span class="nav-number">3.1.</span> <span class="nav-text">Query 是用户在对话框里输入的问题吗？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%80%E4%B8%AA%E5%90%91%E9%87%8F%E6%80%8E%E4%B9%88%E5%8F%98%E6%88%90%E4%B8%89%E4%B8%AA%EF%BC%9F%E5%93%AA%E4%BA%9B%E4%B8%9C%E8%A5%BF%E6%98%AF%E5%AD%A6%E5%87%BA%E6%9D%A5%E7%9A%84%EF%BC%9F"><span class="nav-number">3.2.</span> <span class="nav-text">一个向量怎么变成三个？哪些东西是学出来的？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#RoPE"><span class="nav-number">4.</span> <span class="nav-text">RoPE</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%A0%E6%9E%9C%E8%87%AA%E6%B3%A8%E6%84%8F%E5%8A%9B"><span class="nav-number">5.</span> <span class="nav-text">因果自注意力</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Self-%E6%98%AF%E5%8F%AA%E8%83%BD%E7%9C%8B%E8%87%AA%E5%B7%B1%EF%BC%8C%E8%BF%98%E6%98%AF%E8%83%BD%E7%9C%8B%E5%89%8D%E9%9D%A2%E6%89%80%E6%9C%89-Token%EF%BC%9F"><span class="nav-number">5.1.</span> <span class="nav-text">Self 是只能看自己，还是能看前面所有 Token？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E3%80%8C%E5%AE%83%E3%80%8D%E6%98%AF%E6%80%8E%E4%B9%88%E8%AF%BB%E5%88%B0%E3%80%8C%E7%8C%AB%E3%80%8D%E7%9A%84%E4%BF%A1%E6%81%AF%E7%9A%84%EF%BC%9F"><span class="nav-number">5.2.</span> <span class="nav-text">「它」是怎么读到「猫」的信息的？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9B%9B%E4%B8%AA%E6%9D%83%E9%87%8D%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AA%E5%BE%97%E5%88%B0%E4%B8%A4%E4%B8%AA%E6%95%B0%EF%BC%9F"><span class="nav-number">5.3.</span> <span class="nav-text">四个权重，为什么只得到两个数？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%A4%9A%E5%A4%B4%E6%B3%A8%E6%84%8F%E5%8A%9B%E4%B8%8E%E6%AE%8B%E5%B7%AE%E8%BF%9E%E6%8E%A5"><span class="nav-number">6.</span> <span class="nav-text">多头注意力与残差连接</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#y%E2%82%81-%E5%88%B0-y%E2%82%84-%E5%B0%B1%E6%98%AF%E5%9B%9B%E4%B8%AA%E6%B3%A8%E6%84%8F%E5%8A%9B%E5%A4%B4%E5%90%97%EF%BC%9F"><span class="nav-number">6.1.</span> <span class="nav-text">y₁ 到 y₄ 就是四个注意力头吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%AC%AC%E4%BA%8C%E6%AC%A1%E5%BD%92%E4%B8%80%E5%8C%96%E4%B8%8E%E5%89%8D%E9%A6%88%E7%BD%91%E7%BB%9C"><span class="nav-number">7.</span> <span class="nav-text">第二次归一化与前馈网络</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC%E4%BA%8C%E5%B1%82%E7%9A%84%E3%80%8C%E7%8C%AB%E3%80%8D%EF%BC%8C%E8%BF%98%E6%98%AF%E4%BB%8E%E5%90%8C%E4%B8%80%E5%BC%A0-Embedding-%E8%A1%A8%E9%87%8C%E6%9F%A5%E5%87%BA%E6%9D%A5%E7%9A%84%E5%90%97%EF%BC%9F"><span class="nav-number">7.1.</span> <span class="nav-text">第二层的「猫」，还是从同一张 Embedding 表里查出来的吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%8E%E9%9A%90%E8%97%8F%E5%90%91%E9%87%8F%E5%88%B0%E4%B8%8B%E4%B8%80%E4%B8%AA-Token"><span class="nav-number">8.</span> <span class="nav-text">从隐藏向量到下一个 Token</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#V-%E9%87%8C%E8%A3%85%E7%9D%80%E5%8F%AF%E8%83%BD%E8%BE%93%E5%87%BA%E7%9A%84%E7%AD%94%E6%A1%88%E5%90%97%EF%BC%9F"><span class="nav-number">8.1.</span> <span class="nav-text">V 里装着可能输出的答案吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Prefill-%E4%B8%8E-Decode"><span class="nav-number">9.</span> <span class="nav-text">Prefill 与 Decode</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC%E4%B8%80%E6%AC%A1%E8%BF%9B%E5%85%A5-Decode-%E5%BE%AA%E7%8E%AF%EF%BC%8C%E8%BE%93%E5%85%A5%E6%98%AF%E4%BB%80%E4%B9%88%EF%BC%9F"><span class="nav-number">9.1.</span> <span class="nav-text">第一次进入 Decode 循环，输入是什么？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#KV-Cache"><span class="nav-number">10.</span> <span class="nav-text">KV Cache</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Decode-%E5%92%8C-Prefill-%E5%85%B1%E7%94%A8%E4%B8%80%E4%BB%BD%E7%BC%93%E5%AD%98%E5%90%97%EF%BC%9F%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AA%E5%AD%98-K%E3%80%81V%EF%BC%9F"><span class="nav-number">10.1.</span> <span class="nav-text">Decode 和 Prefill 共用一份缓存吗？为什么只存 K、V？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%80%E4%B9%88%E6%83%85%E5%86%B5%E4%B8%8B%EF%BC%8C%E5%90%8C%E4%B8%80%E4%B8%AA-Token-%E7%9A%84%E5%90%84%E5%B1%82-KV-%E5%8F%AF%E4%BB%A5%E5%A4%8D%E7%94%A8%EF%BC%9F"><span class="nav-number">10.2.</span> <span class="nav-text">什么情况下，同一个 Token 的各层 KV 可以复用？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Prefix-Caching"><span class="nav-number">11.</span> <span class="nav-text">Prefix Caching</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%8D%E5%8F%91%E4%B8%80%E6%AC%A1-HTTP-%E8%AF%B7%E6%B1%82%EF%BC%8C%E6%A8%A1%E5%9E%8B%E8%BF%98%E5%BE%97%E9%87%8D%E8%AF%BB%E6%95%B4%E6%AE%B5%E5%AF%B9%E8%AF%9D%E5%90%97%EF%BC%9F"><span class="nav-number">11.1.</span> <span class="nav-text">再发一次 HTTP 请求，模型还得重读整段对话吗？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%80%8E%E4%B9%88%E7%9F%A5%E9%81%93%E5%93%AA%E4%BA%9B%E9%83%A8%E5%88%86%E4%B8%80%E6%A0%B7%EF%BC%9F"><span class="nav-number">11.2.</span> <span class="nav-text">推理引擎怎么知道哪些部分一样？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%A5%E4%B8%8B%E6%9D%A5%E6%83%B3%E5%BC%84%E6%B8%85%E6%A5%9A%E7%9A%84%E9%97%AE%E9%A2%98"><span class="nav-number">12.</span> <span class="nav-text">接下来想弄清楚的问题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BB%B6%E4%BC%B8%E9%98%85%E8%AF%BB"><span class="nav-number">13.</span> <span class="nav-text">延伸阅读</span></a></li></ol></div>
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#Tokenizer-%E4%B8%8E-Embedding"><span class="nav-number">1.</span> <span class="nav-text">Tokenizer 与 Embedding</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%A8%A1%E5%9E%8B%E6%94%B6%E5%88%B0%E7%9A%84%E5%8F%AA%E6%9C%89%E6%88%91%E9%97%AE%E7%9A%84%E9%82%A3%E5%8F%A5%E8%AF%9D%E5%90%97%EF%BC%9F"><span class="nav-number">1.1.</span> <span class="nav-text">模型收到的只有我问的那句话吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#RMSNorm"><span class="nav-number">2.</span> <span class="nav-text">RMSNorm</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%AF%8F%E4%B8%AA-Token-%E8%87%AA%E5%B7%B1%E7%AE%97%EF%BC%8C%E8%BF%98%E6%98%AF%E6%95%B4%E5%8F%A5%E8%AF%9D%E4%B8%80%E8%B5%B7%E7%AE%97%EF%BC%9F"><span class="nav-number">2.1.</span> <span class="nav-text">每个 Token 自己算，还是整句话一起算？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%83%BD%E5%BD%92%E4%B8%80%E5%8C%96%E4%BA%86%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%98%E8%A6%81%E9%80%90%E7%BB%B4%E4%B9%98-%CE%B3%EF%BC%9F%E5%8E%BB%E6%8E%89%E4%BC%9A%E6%80%8E%E6%A0%B7%EF%BC%9F"><span class="nav-number">2.2.</span> <span class="nav-text">都归一化了，为什么还要逐维乘 γ？去掉会怎样？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#QKV-%E6%8A%95%E5%BD%B1"><span class="nav-number">3.</span> <span class="nav-text">QKV 投影</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Query-%E6%98%AF%E7%94%A8%E6%88%B7%E5%9C%A8%E5%AF%B9%E8%AF%9D%E6%A1%86%E9%87%8C%E8%BE%93%E5%85%A5%E7%9A%84%E9%97%AE%E9%A2%98%E5%90%97%EF%BC%9F"><span class="nav-number">3.1.</span> <span class="nav-text">Query 是用户在对话框里输入的问题吗？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%80%E4%B8%AA%E5%90%91%E9%87%8F%E6%80%8E%E4%B9%88%E5%8F%98%E6%88%90%E4%B8%89%E4%B8%AA%EF%BC%9F%E5%93%AA%E4%BA%9B%E4%B8%9C%E8%A5%BF%E6%98%AF%E5%AD%A6%E5%87%BA%E6%9D%A5%E7%9A%84%EF%BC%9F"><span class="nav-number">3.2.</span> <span class="nav-text">一个向量怎么变成三个？哪些东西是学出来的？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#RoPE"><span class="nav-number">4.</span> <span class="nav-text">RoPE</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%B7%B2%E7%BB%8F%E6%9C%89%E5%9B%A0%E6%9E%9C%E6%8E%A9%E7%A0%81%E4%BA%86%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%98%E8%A6%81%E7%BB%99%E4%BD%8D%E7%BD%AE%E7%BC%96%E7%A0%81%EF%BC%9F"><span class="nav-number">4.1.</span> <span class="nav-text">已经有因果掩码了，为什么还要给位置编码？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8F%AA%E8%BD%AC-Q-%E8%A1%8C%E4%B8%8D%E8%A1%8C%EF%BC%9F%E4%B8%BA%E4%BB%80%E4%B9%88-K-%E4%B9%9F%E8%A6%81%E8%BD%AC%EF%BC%9F"><span class="nav-number">4.2.</span> <span class="nav-text">只转 Q 行不行？为什么 K 也要转？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%90%84%E8%87%AA%E5%8F%AA%E7%9F%A5%E9%81%93%E8%87%AA%E5%B7%B1%E7%9A%84%E4%BD%8D%E7%BD%AE%EF%BC%8C%E6%80%8E%E4%B9%88%E5%BE%97%E5%88%B0%E7%9B%B8%E5%AF%B9%E4%BD%8D%E7%BD%AE%EF%BC%9F"><span class="nav-number">4.3.</span> <span class="nav-text">各自只知道自己的位置，怎么得到相对位置？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%80%E4%B8%AA%E4%BD%8D%E7%BD%AE%E7%BC%96%E5%8F%B7%EF%BC%8C%E6%80%8E%E4%B9%88%E5%8F%98%E6%88%90-64-%E4%B8%AA%E6%97%8B%E8%BD%AC%E8%A7%92%EF%BC%9F"><span class="nav-number">4.4.</span> <span class="nav-text">一个位置编号，怎么变成 64 个旋转角？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%A4%E4%B8%A4%E9%85%8D%E5%AF%B9%EF%BC%8C%E5%B2%82%E4%B8%8D%E6%98%AF%E4%BA%BA%E4%B8%BA%E8%A7%84%E5%AE%9A%E4%BA%86%E4%B8%A4%E4%B8%AA%E7%BB%B4%E5%BA%A6%E4%B9%8B%E9%97%B4%E7%9A%84%E8%81%94%E7%B3%BB%EF%BC%9F"><span class="nav-number">4.5.</span> <span class="nav-text">两两配对，岂不是人为规定了两个维度之间的联系？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BD%AC%E5%AE%8C%E4%B8%80%E5%9C%88%E6%80%8E%E4%B9%88%E5%8A%9E%EF%BC%9F%E8%A6%81%E6%8C%89%E6%AF%8F%E6%AC%A1%E6%8F%90%E9%97%AE%E7%9A%84%E9%95%BF%E5%BA%A6%E8%B0%83%E6%AD%A5%E9%95%BF%E5%90%97%EF%BC%9F"><span class="nav-number">4.6.</span> <span class="nav-text">转完一圈怎么办？要按每次提问的长度调步长吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%A0%E6%9E%9C%E8%87%AA%E6%B3%A8%E6%84%8F%E5%8A%9B"><span class="nav-number">5.</span> <span class="nav-text">因果自注意力</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Self-%E6%98%AF%E5%8F%AA%E8%83%BD%E7%9C%8B%E8%87%AA%E5%B7%B1%EF%BC%8C%E8%BF%98%E6%98%AF%E8%83%BD%E7%9C%8B%E5%89%8D%E9%9D%A2%E6%89%80%E6%9C%89-Token%EF%BC%9F"><span class="nav-number">5.1.</span> <span class="nav-text">Self 是只能看自己，还是能看前面所有 Token？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E3%80%8C%E5%AE%83%E3%80%8D%E6%98%AF%E6%80%8E%E4%B9%88%E8%AF%BB%E5%88%B0%E3%80%8C%E7%8C%AB%E3%80%8D%E7%9A%84%E4%BF%A1%E6%81%AF%E7%9A%84%EF%BC%9F"><span class="nav-number">5.2.</span> <span class="nav-text">「它」是怎么读到「猫」的信息的？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9B%9B%E4%B8%AA%E6%9D%83%E9%87%8D%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AA%E5%BE%97%E5%88%B0%E4%B8%A4%E4%B8%AA%E6%95%B0%EF%BC%9F"><span class="nav-number">5.3.</span> <span class="nav-text">四个权重，为什么只得到两个数？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%A4%9A%E5%A4%B4%E6%B3%A8%E6%84%8F%E5%8A%9B%E4%B8%8E%E6%AE%8B%E5%B7%AE%E8%BF%9E%E6%8E%A5"><span class="nav-number">6.</span> <span class="nav-text">多头注意力与残差连接</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#y%E2%82%81-%E5%88%B0-y%E2%82%84-%E5%B0%B1%E6%98%AF%E5%9B%9B%E4%B8%AA%E6%B3%A8%E6%84%8F%E5%8A%9B%E5%A4%B4%E5%90%97%EF%BC%9F"><span class="nav-number">6.1.</span> <span class="nav-text">y₁ 到 y₄ 就是四个注意力头吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%AC%AC%E4%BA%8C%E6%AC%A1%E5%BD%92%E4%B8%80%E5%8C%96%E4%B8%8E%E5%89%8D%E9%A6%88%E7%BD%91%E7%BB%9C"><span class="nav-number">7.</span> <span class="nav-text">第二次归一化与前馈网络</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC%E4%BA%8C%E5%B1%82%E7%9A%84%E3%80%8C%E7%8C%AB%E3%80%8D%EF%BC%8C%E8%BF%98%E6%98%AF%E4%BB%8E%E5%90%8C%E4%B8%80%E5%BC%A0-Embedding-%E8%A1%A8%E9%87%8C%E6%9F%A5%E5%87%BA%E6%9D%A5%E7%9A%84%E5%90%97%EF%BC%9F"><span class="nav-number">7.1.</span> <span class="nav-text">第二层的「猫」，还是从同一张 Embedding 表里查出来的吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%8E%E9%9A%90%E8%97%8F%E5%90%91%E9%87%8F%E5%88%B0%E4%B8%8B%E4%B8%80%E4%B8%AA-Token"><span class="nav-number">8.</span> <span class="nav-text">从隐藏向量到下一个 Token</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#V-%E9%87%8C%E8%A3%85%E7%9D%80%E5%8F%AF%E8%83%BD%E8%BE%93%E5%87%BA%E7%9A%84%E7%AD%94%E6%A1%88%E5%90%97%EF%BC%9F"><span class="nav-number">8.1.</span> <span class="nav-text">V 里装着可能输出的答案吗？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Prefill-%E4%B8%8E-Decode"><span class="nav-number">9.</span> <span class="nav-text">Prefill 与 Decode</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC%E4%B8%80%E6%AC%A1%E8%BF%9B%E5%85%A5-Decode-%E5%BE%AA%E7%8E%AF%EF%BC%8C%E8%BE%93%E5%85%A5%E6%98%AF%E4%BB%80%E4%B9%88%EF%BC%9F"><span class="nav-number">9.1.</span> <span class="nav-text">第一次进入 Decode 循环，输入是什么？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#KV-Cache"><span class="nav-number">10.</span> <span class="nav-text">KV Cache</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Decode-%E5%92%8C-Prefill-%E5%85%B1%E7%94%A8%E4%B8%80%E4%BB%BD%E7%BC%93%E5%AD%98%E5%90%97%EF%BC%9F%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AA%E5%AD%98-K%E3%80%81V%EF%BC%9F"><span class="nav-number">10.1.</span> <span class="nav-text">Decode 和 Prefill 共用一份缓存吗？为什么只存 K、V？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%80%E4%B9%88%E6%83%85%E5%86%B5%E4%B8%8B%EF%BC%8C%E5%90%8C%E4%B8%80%E4%B8%AA-Token-%E7%9A%84%E5%90%84%E5%B1%82-KV-%E5%8F%AF%E4%BB%A5%E5%A4%8D%E7%94%A8%EF%BC%9F"><span class="nav-number">10.2.</span> <span class="nav-text">什么情况下，同一个 Token 的各层 KV 可以复用？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Prefix-Caching"><span class="nav-number">11.</span> <span class="nav-text">Prefix Caching</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%8D%E5%8F%91%E4%B8%80%E6%AC%A1-HTTP-%E8%AF%B7%E6%B1%82%EF%BC%8C%E6%A8%A1%E5%9E%8B%E8%BF%98%E5%BE%97%E9%87%8D%E8%AF%BB%E6%95%B4%E6%AE%B5%E5%AF%B9%E8%AF%9D%E5%90%97%EF%BC%9F"><span class="nav-number">11.1.</span> <span class="nav-text">再发一次 HTTP 请求，模型还得重读整段对话吗？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8E%A8%E7%90%86%E5%BC%95%E6%93%8E%E6%80%8E%E4%B9%88%E7%9F%A5%E9%81%93%E5%93%AA%E4%BA%9B%E9%83%A8%E5%88%86%E4%B8%80%E6%A0%B7%EF%BC%9F"><span class="nav-number">11.2.</span> <span class="nav-text">推理引擎怎么知道哪些部分一样？</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%A5%E4%B8%8B%E6%9D%A5%E6%83%B3%E5%BC%84%E6%B8%85%E6%A5%9A%E7%9A%84%E9%97%AE%E9%A2%98"><span class="nav-number">12.</span> <span class="nav-text">接下来想弄清楚的问题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BB%B6%E4%BC%B8%E9%98%85%E8%AF%BB"><span class="nav-number">13.</span> <span class="nav-text">延伸阅读</span></a></li></ol></div>
         </div>
         <!--/noindex-->
 
@@ -226,9 +226,15 @@
         <i class="far fa-calendar"></i>
       </span>
       <span class="post-meta-item-text">Posted on</span>
-      
 
-      <time title="Created: 2026-12-18 16:15:00 / Modified: 16:27:24" itemprop="dateCreated datePublished" datetime="2026-12-18T16:15:00+08:00">2026-12-18</time>
+      <time title="Created: 2026-12-18 16:15:00" itemprop="dateCreated datePublished" datetime="2026-12-18T16:15:00+08:00">2026-12-18</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">Edited on</span>
+      <time title="Modified: 2026-12-29 10:20:00" itemprop="dateModified" datetime="2026-12-29T10:20:00+08:00">2026-12-29</time>
     </span>
 
   
@@ -248,7 +254,7 @@
 <div class="tf-stage">Transformer Block × N</div>
 <a href="#RMSNorm"><b>RMSNorm</b><span>已经归一化了，为什么还要乘 γ？</span></a>
 <a href="#QKV-投影"><b>QKV 投影</b><span>一个 Token 为什么要有三份向量？</span></a>
-<a href="#RoPE"><b>RoPE</b><span>位置信息在哪一步加入？</span></a>
+<a href="#RoPE"><b>RoPE</b><span>一个位置怎么变成 64 个旋转角？</span></a>
 <a href="#因果自注意力"><b>Causal Self-Attention</b><span>各算各的 QKV，什么时候开始交流？</span></a>
 <a href="#多头注意力与残差连接"><b>多头拼接 → 输出投影 → 残差</b><span>四个输出就代表四个头吗？</span></a>
 <a href="#第二次归一化与前馈网络"><b>RMSNorm → MLP → 残差</b><span>第二层的 QKV 用什么算？</span></a>
@@ -331,8 +337,119 @@
 
 <p>训练时，预测下一个 Token 产生的损失通过反向传播给出梯度，优化器据此更新 Wq、Wk、Wv 等参数。推理时，权重固定，h 随输入变化。把「怎么找到我」和「找到后传递什么」分开，模型就可以用不同的投影去学这两件事。这就是把 Attention 称为「可学习的加权信息检索」的原因。</p>
 <p>同一层所有位置共用这些投影权重。把 n 行放在一起乘，算第三行的 q、k、v 时不用等前两行。这就留下一个问题，第三行到底在哪一步才能读到前两行？</p>
-<h2 id="RoPE"><a href="#RoPE" class="headerlink" title="RoPE"></a>RoPE</h2><p>在这里采用的架构中，算完 Q、K 之后，模型根据位置旋转它们的成对分量，再计算点积。这样两个位置之间的相对距离就能影响匹配分数。V 不做这次旋转。</p>
-<p>可以先记住一个问题。<strong>如果拿掉位置编码，把一个查询能看见的两对 K、V 一起调换顺序，加权和会变吗？</strong> 下一节手算时可以试试。旋转角度与相对位置的关系留到下次展开。</p>
+<h2 id="RoPE"><a href="#RoPE" class="headerlink" title="RoPE"></a>RoPE</h2><h3 id="已经有因果掩码了，为什么还要给位置编码？"><a href="#已经有因果掩码了，为什么还要给位置编码？" class="headerlink" title="已经有因果掩码了，为什么还要给位置编码？"></a>已经有因果掩码了，为什么还要给位置编码？</h3><p>假设一句话里有两个「猫」。为了手算，先把它切成下面五个 Token，位置从 0 开始。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Token   猫   追着   另一只   猫   它</span><br><span class="line">位置    0     1       2     3    4</span><br></pre></td></tr></table></figure>
+
+<p>只看第一层。假设两次「猫」的 Token ID 相同，它们查出的 Embedding 就相同。经过同一组 RMSNorm 和 Wk 投影，得到的 K 也相同。</p>
+<p>现在轮到「它」发起查询。因果掩码允许它看见两只猫。要是直接拿它的 Q 去和两个完全相同的 K 做点积，分数必然相等。<strong>一个「猫」在四步之前，另一个就在前一格。这一点差别怎么进入分数？</strong></p>
+<p>RoPE（Rotary Position Embedding，旋转位置编码）就在投影之后、点积之前做一件事。它按每个 Token 自己的位置旋转 Q 和 K，V 保持原样。</p>
+<h3 id="只转-Q-行不行？为什么-K-也要转？"><a href="#只转-Q-行不行？为什么-K-也要转？" class="headerlink" title="只转 Q 行不行？为什么 K 也要转？"></a>只转 Q 行不行？为什么 K 也要转？</h3><p>只转「它」的 Q，无论转多少度，拿它去匹配两个相同的 K，得到的分数依然相等。让两个 K 也各自按位置旋转，再试一次。</p>
+<p>先取二维的特例。假设这三个向量一开始都是 [1, 0]，长度为 1，方向为 0°。每往后一个位置就多转 30°。于是「它」的 Q 转了 4 × 30° = 120°。</p>
+<table>
+<thead>
+<tr>
+<th>查询对象</th>
+<th align="right">K 转过的角度</th>
+<th align="right">与 Q 的夹角</th>
+<th align="right">点积</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>位置 0 的「猫」</td>
+<td align="right">0°</td>
+<td align="right">120°</td>
+<td align="right">−0.500</td>
+</tr>
+<tr>
+<td>位置 3 的「猫」</td>
+<td align="right">90°</td>
+<td align="right">30°</td>
+<td align="right">0.866</td>
+</tr>
+</tbody></table>
+<p>单位向量的点积等于夹角的余弦。同一个 Q 现在可以给两只猫打出不同的分数了。表里是 Softmax 之前的原始点积，负数也很正常。</p>
+<h3 id="各自只知道自己的位置，怎么得到相对位置？"><a href="#各自只知道自己的位置，怎么得到相对位置？" class="headerlink" title="各自只知道自己的位置，怎么得到相对位置？"></a>各自只知道自己的位置，怎么得到相对位置？</h3><p>把第二只「猫」和「它」一起往后挪两格，保持旋转前的向量不变。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">原来   Q 在 4，K 在 3</span><br><span class="line">       120° − 90° = 30°</span><br><span class="line"></span><br><span class="line">同移   Q 在 6，K 在 5</span><br><span class="line">       180° − 150° = 30°</span><br><span class="line"></span><br><span class="line">只移 Q  Q 在 6，K 仍在 3</span><br><span class="line">       180° − 90° = 90°</span><br></pre></td></tr></table></figure>
+
+<p>关键就在这个减法里。假设 Q 和 K 原本的方向角分别是 α 和 β，位置分别是 m 和 n，这一对维度每步转 θ。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Q 的方向角   α + mθ</span><br><span class="line">K 的方向角   β + nθ</span><br><span class="line">两者相减     (α − β) + (m − n)θ</span><br></pre></td></tr></table></figure>
+
+<p><strong>旋转时各自用绝对位置，做点积时起作用的是位置差 m − n。</strong> 两个向量一起挪动，新增的旋转量就抵消了。原来的方向差还在，所以离得近并不保证得分高。</p>
+<h3 id="一个位置编号，怎么变成-64-个旋转角？"><a href="#一个位置编号，怎么变成-64-个旋转角？" class="headerlink" title="一个位置编号，怎么变成 64 个旋转角？"></a>一个位置编号，怎么变成 64 个旋转角？</h3><p>这是我最初没想通的一步。给我一个 128 维的 Q，告诉我它的位置编号是 4，我到底该把哪两个数转多少度？</p>
+<p>先把 Q 缩小到 8 维。按相邻维度配对，每两个数当成平面上一支箭头的横、纵坐标。假设四组的步长分别为 30°、5°、1°、0.1°。</p>
+<table>
+<thead>
+<tr>
+<th>Q 的分量</th>
+<th align="right">每步转多少</th>
+<th align="right">位置 4 实际转多少</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>(q₁, q₂)</td>
+<td align="right">30°</td>
+<td align="right">120°</td>
+</tr>
+<tr>
+<td>(q₃, q₄)</td>
+<td align="right">5°</td>
+<td align="right">20°</td>
+</tr>
+<tr>
+<td>(q₅, q₆)</td>
+<td align="right">1°</td>
+<td align="right">4°</td>
+</tr>
+<tr>
+<td>(q₇, q₈)</td>
+<td align="right">0.1°</td>
+<td align="right">0.4°</td>
+</tr>
+</tbody></table>
+<p>例如第一对原来是 [1, 0]，转 120° 后变成 [−0.5, 0.866]。它仍占前两个位置。其余三对各用自己的角度，最后拼回来还是 8 个数。</p>
+<p>换成一个 128 维的注意力头，假设所有维度都参与旋转，计算过程完全一样。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">位置 m × [θ₀, θ₁, …, θ₆₃]</span><br><span class="line">          ↓</span><br><span class="line">  [mθ₀, mθ₁, …, mθ₆₃]</span><br><span class="line">          ↓</span><br><span class="line">Q 的 64 对分量各转一次</span><br><span class="line">          ↓</span><br><span class="line">      128 维的 Q′</span><br></pre></td></tr></table></figure>
+
+<p><strong>64 是角度的数量，128 是向量的维度。</strong> 这 64 个角度都由同一个位置编号 m 决定。给定 1000 个位置，就能预先算出一张 1000 × 64 的角度表。Q 和 K 各自取对应位置的那一行，用同一套配对和步长。最后，64 对二维向量各自的点积加起来，就是整个头里这次 Q 和 K 的点积。</p>
+<h3 id="两两配对，岂不是人为规定了两个维度之间的联系？"><a href="#两两配对，岂不是人为规定了两个维度之间的联系？" class="headerlink" title="两两配对，岂不是人为规定了两个维度之间的联系？"></a>两两配对，岂不是人为规定了两个维度之间的联系？</h3><p>确实如此。把 (x, y) 旋转 φ 后，两个新分量都要用到原来的两个数。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">x′ = x cos φ − y sin φ</span><br><span class="line">y′ = x sin φ + y cos φ</span><br></pre></td></tr></table></figure>
+
+<p>这里固定的是哪两个坐标一起旋转。它们各自承载什么信息，由训练中的 Wq、Wk 学习。也可以把前半区和后半区对应的维度配成一对。对训练好的模型，换配对方式时得把投影矩阵的输出维度也相应重排，才能保持原来的计算结果。</p>
+<h3 id="转完一圈怎么办？要按每次提问的长度调步长吗？"><a href="#转完一圈怎么办？要按每次提问的长度调步长吗？" class="headerlink" title="转完一圈怎么办？要按每次提问的长度调步长吗？"></a>转完一圈怎么办？要按每次提问的长度调步长吗？</h3><p>回到上面那个 8 维的例子。比较位置 1 和位置 13，第一组分别转了 30° 和 390°，方向重合。第二组分别转了 5° 和 65°，仍然分得开。这跟看钟表一样，秒针回到原处时，分针已经往前走了。</p>
+<p>标准 RoPE 预先设定各组的步长。同一个位置在短请求和长请求里用同一行角度。按 <a target="_blank" rel="noopener" href="https://arxiv.org/pdf/2104.09864#page=5">RoFormer 论文第 3.2.2 节</a> 的设定，取 128 维，组号 i 从 0 数到 63，步长的单位为弧度。</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">θᵢ = 10000^(−2i / 128)</span><br><span class="line">转一圈所需的位置跨度 = 2π / θᵢ</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th align="right">组号</th>
+<th align="right">每步弧度（约）</th>
+<th align="right">转一圈的位置跨度（约）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="right">0</td>
+<td align="right">1</td>
+<td align="right">6.28</td>
+</tr>
+<tr>
+<td align="right">32</td>
+<td align="right">0.01</td>
+<td align="right">628.32</td>
+</tr>
+<tr>
+<td align="right">56</td>
+<td align="right">0.00031623</td>
+<td align="right">19,869.18</td>
+</tr>
+<tr>
+<td align="right">63</td>
+<td align="right">0.00011548</td>
+<td align="right">54,410.14</td>
+</tr>
+</tbody></table>
+<p>越往下，每一步转得越少，走完一圈要跨过的位置越多。表中是理论周期，Token 的位置只取整数。最后一行的 54,410 也不能用来推断模型的上下文窗口。模型能有效利用多长的上下文，还取决于它的训练和位置编码配置。</p>
+<p>固定步长也方便复用 KV Cache。比如位置 3 的「猫」在第一组已经转过 90°（沿用前面每步 30° 的例子）。追加一个 Token 后，位置 3 还是位置 3。缓存里这份旋转过的 K 可以直接给新 Q 查询。</p>
 <h2 id="因果自注意力"><a href="#因果自注意力" class="headerlink" title="因果自注意力"></a>因果自注意力</h2><h3 id="Self-是只能看自己，还是能看前面所有-Token？"><a href="#Self-是只能看自己，还是能看前面所有-Token？" class="headerlink" title="Self 是只能看自己，还是能看前面所有 Token？"></a>Self 是只能看自己，还是能看前面所有 Token？</h3><p>换一句话看 Token 之间怎样交换信息。</p>
 <blockquote>
 <p>小明养了一只猫，它很可爱。这里的「它」指谁？</p>
@@ -379,7 +496,7 @@
 <td>✓</td>
 </tr>
 </tbody></table>
-<h3 id="「它」是怎么读到「猫」的信息的？"><a href="#「它」是怎么读到「猫」的信息的？" class="headerlink" title="「它」是怎么读到「猫」的信息的？"></a>「它」是怎么读到「猫」的信息的？</h3><p>标准的缩放点积注意力可以拆成三行。dₖ 是单个头的 K 向量维度，Softmax 逐行计算。</p>
+<h3 id="「它」是怎么读到「猫」的信息的？"><a href="#「它」是怎么读到「猫」的信息的？" class="headerlink" title="「它」是怎么读到「猫」的信息的？"></a>「它」是怎么读到「猫」的信息的？</h3><p>标准的缩放点积注意力可以拆成三行。这里的 Q 和 K 已经做过 RoPE，dₖ 是单个头的 K 向量维度，Softmax 逐行计算。</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">S = QKᵀ / √dₖ</span><br><span class="line">A = softmax(S + Mask)</span><br><span class="line">Y = A × V</span><br></pre></td></tr></table></figure>
 
 <p>只看第三行。先把缩放因子放进查询里，假设 q它 / √dₖ = [0, 1]。下面列的是这个头在四个位置的 K、V。</p>
@@ -457,7 +574,7 @@
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">y它 ≈ 0.045 × [10, 0]</span><br><span class="line">    + 0.910 × [0, 10]</span><br><span class="line">    + 0.045 × [2, 2]</span><br><span class="line">    + 0     × [8, 8]</span><br><span class="line">    = [0.54, 9.19]</span><br></pre></td></tr></table></figure>
 
 <p>这个结果接近「猫」的 V。它叫 <strong>Attention Output（注意力输出）</strong>，也常叫 Context Vector（上下文向量）。</p>
-<p>回头看 RoPE 留下的问题。在这一次注意力计算里，假设不加位置信息，把「小明」和「猫」的 K、V 成对交换，权重也跟着对调。上面加法的前两项刚好换了个顺序，加权和不变。</p>
+<p>再做个小实验。固定这个查询，把表里「小明」和「猫」两行的 K、V 成对交换，权重也会跟着对调。上面的加法只换了前两项的顺序，结果不变。如果在做 RoPE <strong>之前</strong>交换这两个 Token，两个 K 会按各自的新位置旋转，点积就可能变了。</p>
 <h3 id="四个权重，为什么只得到两个数？"><a href="#四个权重，为什么只得到两个数？" class="headerlink" title="四个权重，为什么只得到两个数？"></a>四个权重，为什么只得到两个数？</h3><p>把上面的式子按列算。第一列的四个数加权得到 0.54，第二列得到 9.19。V 有两列，结果就有两列。</p>
 <figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">            A        V       Y</span><br><span class="line">只算「它」 [1×4] × [4×2] → [1×2]</span><br><span class="line">四行一起算 [4×4] × [4×2] → [4×2]</span><br></pre></td></tr></table></figure>
 
@@ -614,7 +731,6 @@
 <p>第二次请求的前两个块都能匹配。如果第一块改了，哪怕第二块仍写着 C D，它的哈希也随之变化。这个设计恰好对应了前面「小明」换成「小红」的例子。</p>
 <p>工程上，固定的系统指令和工具定义尽量保持稳定。新问题、工具结果沿着历史往后追加。若每轮都在系统指令开头改时间戳，后面几万字可能都要重算。实际能命中多少还取决于分块边界、缓存是否已被回收、隔离策略，以及当前实例能否访问这些块。</p>
 <h2 id="接下来想弄清楚的问题"><a href="#接下来想弄清楚的问题" class="headerlink" title="接下来想弄清楚的问题"></a>接下来想弄清楚的问题</h2><ul>
-<li><strong>RoPE</strong>　为什么把 Q 和 K 旋转一下，点积里就出现了相对位置？</li>
 <li><strong>残差与 MLP</strong>　已经拿到了注意力输出，为什么还要加回输入？前馈网络为什么先升维再降维？</li>
 <li><strong>层数</strong>　一层就能看到全部历史，为什么还需要几十层？</li>
 <li><strong>训练</strong>　预测下一个 Token 的损失怎样改变模型权重？「法国的首都是巴黎」这样的知识存在哪里？</li>
